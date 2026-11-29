@@ -55,9 +55,9 @@ export class Game {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     for (const t of Object.values(assets)) if (t instanceof THREE.Texture) t.anisotropy = maxAniso;
 
-    const sky = new THREE.Color(0xd6ebff);
+    const sky = new THREE.Color(0xc4e2ff);
     this.scene.background = this.makeSky();
-    this.scene.fog = new THREE.Fog(sky, 40, 118);
+    this.scene.fog = new THREE.Fog(sky, 60, 128);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8a888, 2.0), new THREE.AmbientLight(0xffffff, 0.7));
     const sun = new THREE.DirectionalLight(0xfff0d0, 3.2);
     sun.position.set(-10, 18, -17);
@@ -265,7 +265,7 @@ export class Game {
       if (ok) audio.slide();
       return;
     }
-    if (ok) audio.swish();
+    // no sound when changing track (left / right)
   }
 
   private show(id: string, on: boolean) {

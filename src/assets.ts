@@ -31,7 +31,7 @@ export interface Kit {
   parts: Record<string, THREE.Object3D>;
   houses: THREE.Object3D[];
 }
-export const PASS_STYLES = ['city', 'subway', 'bullet', 'double'];
+export const PASS_STYLES = ['city', 'subway', 'bullet']; // 'double' has no colour (all white)
 export const LOCOS = [
   'locomotive-a',
   'locomotive-b',
@@ -39,11 +39,6 @@ export const LOCOS = [
   'diesel-a',
   'diesel-b',
   'diesel-c',
-  'diesel-box-a',
-  'diesel-box-b',
-  'diesel-box-c',
-  'locomotive-passenger-a',
-  'locomotive-passenger-b',
 ];
 export const CARS = [
   'box',
@@ -51,13 +46,11 @@ export const CARS = [
   'container-green',
   'container-blue',
   'tank',
-  'tank-large',
   'coal',
   'wood',
   'lumber',
   'dirt',
   'flatbed-wood',
-  'flatbed',
 ];
 const HOUSES = 'abcdefghijklmnopqrstu'.split('').map((c) => `building-type-${c}`);
 const KIT_PARTS = [
@@ -146,22 +139,16 @@ async function loadKit(gl: GLTFLoader): Promise<Kit | undefined> {
     console.warn('[Assets] kit models failed, using old models');
     return undefined;
   }
-  // long trains built from other models (poly carriage, high speed nose)
-  try {
-    const poly = await gl.loadAsync('models/extra/poly-carriage.glb');
-    const p0 = prep(poly.scene, 1);
-    parts['x-poly'] = prep(poly.scene, 2.3 / p0.w).obj;
-  } catch (e) {
-    console.warn('[Assets] poly carriage missing', e);
-  }
-  try {
-    const hs = await gl.loadAsync('models/extra/highspeed-front.glb');
-    // the model is long along x with its nose at -x: turn it so the nose points to +z
-    const h0 = prep(hs.scene, 1, Math.PI / 2);
-    parts['x-hs'] = prep(hs.scene, 2.4 / h0.w, Math.PI / 2).obj;
-  } catch (e) {
-    console.warn('[Assets] high speed front missing', e);
-  }
+  // British Rail trains (made light: ~6000-8000 triangles each, vertex colours, no textures)
+  await Promise.all(
+    ['br-deltic', 'br-ic125', 'br-mk3', 'br-box'].map(async (n) => {
+      try {
+        parts[n] = (await gl.loadAsync(`models/trains/${n}.glb`)).scene;
+      } catch (e) {
+        console.warn('[Assets] train missing:', n, e);
+      }
+    }),
+  );
   return { parts, houses };
 }
 

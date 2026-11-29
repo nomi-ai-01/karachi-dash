@@ -281,12 +281,12 @@ export class World {
   private addGantry(g: THREE.Group) {
     const gg = new THREE.Group();
     for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 10.6, 0.6), this.grayMat);
-      p.position.set(s * 5.4, 5.3, 0);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 13, 0.45), this.grayMat);
+      p.position.set(s * 5.4, 6.5, 0);
       gg.add(p);
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.9, 0.7), this.grayMat);
-    beam.position.set(0, 10.5, 0);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.6, 0.5), this.grayMat);
+    beam.position.set(0, 12.8, 0);
     gg.add(beam);
     const cv = document.createElement('canvas');
     cv.width = 512;
@@ -295,10 +295,10 @@ export class World {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(9.6, 4.8),
+      new THREE.PlaneGeometry(5.6, 2.8), // small sign, like the concept art
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }),
     );
-    sign.position.set(0, 7.6, 0.5);
+    sign.position.set(0, 11.0, 0.3);
     gg.add(sign);
     gg.visible = false;
     g.add(gg);
@@ -353,17 +353,17 @@ export class World {
   }
 
   private addFootbridge(g: THREE.Group) {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.5, 3), this.grayMat);
-    deck.position.set(0, 6.1, 0);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 2.2), this.grayMat);
+    deck.position.set(0, 9.4, 0);
     g.add(deck);
     for (const z of [-1.4, 1.4]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 1, 0.15), this.darkMat);
-      rail.position.set(0, 6.85, z);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 0.9, 0.12), this.darkMat);
+      rail.position.set(0, 10.05, z * 0.75);
       g.add(rail);
     }
     for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(1, 6, 1), this.grayMat);
-      p.position.set(s * 5.8, 3, 0);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9.4, 0.6), this.grayMat);
+      p.position.set(s * 5.8, 4.7, 0);
       g.add(p);
     }
   }

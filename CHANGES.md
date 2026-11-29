@@ -42,3 +42,10 @@ low_poly_town (1M tris, 68 MB), bombardier (380k tris), train_car_56 (229k tris,
 - **Character badalna tez**: ek dafa load hone ke baad character memory mein rehta hai (dobara switch instant), baqi characters ki files background mein pehle se download ho jati hain, foot-calibration ke samples 8 se 4.
 - **Buildings**: Kenney Commercial (18) + Industrial (20) sab buildings.
 - `61-low-poly-ground.rar`: andar sirf 4 render screenshots (PNG) aur ek `.c4d` (Cinema 4D) file hai, game mein nahi lag sakti.
+
+## Update 3
+- **Trains**: Kenney ke white models (`diesel-box`, `locomotive-passenger`, `electric-double`, `flatbed`, `tank-large`, poly/high-speed) hata diye (unmein colour tha hi nahi). Nayi British Rail trains (blue Deltic, orange InterCity 125, blue Mark 3 carriage, zang wala boxcar) ~6000-8000 triangles + vertex colours (har ek 70-140KB) -> `public/models/trains/`. Freight mein coloured Kenney carriages.
+- **Music**: `public/audio/music.mp3` (0.8MB, loop). **Swipe (left/right) ki awaz band**.
+- **Eve**: naya character (`public/models/eve/`, Die = Walking_To_Dying).
+- **Karachi sign** chhota aur uncha, **pull (footbridge)** uncha. **Fog** kam aur halka neela (door ki cheezein safed nahi).
+- Service worker cache version v4.

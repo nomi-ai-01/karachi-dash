@@ -21,6 +21,7 @@ class AudioManager {
 
   setMuted(m: boolean) {
     this.muted = m;
+    if (this.bg) this.bg.muted = m;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.02);
   }
 
@@ -80,29 +81,24 @@ class AudioManager {
     this.tone(130, 0.5, 'sawtooth', 0.3, 40);
   }
 
+  private bg?: HTMLAudioElement;
+
+  /** Background music (public/audio/music.mp3, ~0.8 MB, loops). */
   startMusic() {
-    if (!this.ctx) return;
-    const run = ++this.musicRun;
-    const step = 0.2;
-    let next = this.ctx.currentTime + 0.1;
-    let i = 0;
-    const tick = () => {
-      if (!this.ctx || run !== this.musicRun) return;
-      while (next < this.ctx.currentTime + 0.5) {
-        const delay = Math.max(0, next - this.ctx.currentTime);
-        const note = BHAIRAV[MELODY[i % MELODY.length]];
-        this.tone(note, 0.18, 'triangle', 0.07, undefined, delay);
-        if (i % 4 === 0) this.tone(65.41, 0.75, 'sine', 0.12, undefined, delay);
-        next += step;
-        i++;
-      }
-      window.setTimeout(tick, 150);
-    };
-    tick();
+    if (!this.bg) {
+      this.bg = new Audio('audio/music.mp3');
+      this.bg.loop = true;
+      this.bg.preload = 'auto';
+    }
+    this.bg.volume = 0.4;
+    this.bg.muted = this.muted;
+    void this.bg.play().catch(() => {
+      /* the browser may block it until the first tap: it starts on the next call */
+    });
   }
 
   stopMusic() {
-    this.musicRun++;
+    this.bg?.pause();
   }
 }
 

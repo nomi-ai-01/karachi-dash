@@ -4,9 +4,9 @@ import type { Assets, Kit } from './assets';
 import { PASS_STYLES, LOCOS, CARS } from './assets';
 
 export type ObstacleKind = 'train' | 'container' | 'low' | 'high';
-export type TrainStyle = 'passenger' | 'freight' | 'poly' | 'hs';
-// the white Kenney passenger/poly/high-speed trains were far too common: passenger trains are now the painted truck-art ones
-const STYLES: TrainStyle[] = ['passenger', 'freight', 'passenger', 'freight', 'passenger', 'freight', 'poly'];
+export type TrainStyle = 'passenger' | 'freight' | 'poly' | 'hs' | 'br';
+// no white trains: British Rail models (blue/orange) + coloured Kenney freight
+const STYLES: TrainStyle[] = ['br', 'freight', 'br', 'freight', 'br', 'br'];
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -101,10 +101,10 @@ export class Spawner {
 
   /** Build one of everything off-screen so shaders/geometry upload before the run starts. */
   prewarm() {
-    this.addTrain(0, -30, 12, 'passenger', 0);
+    this.addTrain(0, -30, 22, 'br', 0);
     this.addTrain(3, -30, 12, 'freight', 0);
-    this.addTrain(6, -30, 19.2, 'hs', 0);
-    this.addTrain(9, -30, 14.4, 'poly', 0);
+    this.addTrain(6, -30, 22, 'br', 0);
+    this.addTrain(9, -30, 44, 'br', 0);
     this.addContainer(-3, -30, 6.6);
     this.addLow(0, -50);
     this.addHigh(3, -50);
@@ -374,6 +374,7 @@ export class Spawner {
   private lenFor(style: TrainStyle, moving: boolean) {
     const U = 4.8;
     const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    if (style === 'br' && this.has('br-deltic')) return pick([22, 44]);
     if (style === 'hs' && this.has('x-hs')) return pick(moving ? [3 + 1, 3 + 2] : [3 + 1, 3 + 2, 3 + 3]) * U; // nose = 3 units
     if (style === 'poly' && this.has('x-poly')) return pick(moving ? [3, 5] : [3, 5, 7]) * U; // loco 1 + cars of 2
     return moving ? pick([10, 12, 14]) : pick([12, 16, 20]);
@@ -387,7 +388,17 @@ export class Spawner {
     const rnd = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
     const ok = (names: string[]) => names.filter((n) => k.parts[n]);
 
-    if (style === 'hs' && this.has('x-hs')) {
+    if (style === 'br' && this.has('br-deltic')) return pick([22, 44]);
+    if (style === 'br' && this.has('br-deltic')) {
+      // rear -> front: carriages (all the same kind) then the locomotive; natural lengths (no stretching)
+      const locos = ok(['br-deltic', 'br-ic125']);
+      const cars = ok(['br-mk3', 'br-box']);
+      const loco = rnd(locos);
+      const car = rnd(cars);
+      const n = car ? Math.max(0, Math.round((len - this.dims(loco).z) / this.dims(car).z)) : 0;
+      for (let i = 0; i < n; i++) pieces.push({ name: car, w: this.dims(car).z });
+      pieces.push({ name: loco, w: this.dims(loco).z });
+    } else if (style === 'hs' && this.has('x-hs')) {
       const n = Math.max(1, Math.round(len / U - 3));
       const cars = ok(['train-electric-bullet-b', 'train-electric-bullet-c']);
       for (let i = 0; i < n; i++) pieces.push({ name: rnd(cars) ?? 'x-hs', w: 1 });
@@ -430,7 +441,7 @@ export class Spawner {
       z += p.w * unit;
       hw = Math.max(hw, d.x / 2);
     }
-    g.userData.hw = THREE.MathUtils.clamp(hw, 1.0, 1.35);
+    g.userData.hw = THREE.MathUtils.clamp(hw, 1.0, 1.5);
     return g;
   }
 
@@ -505,8 +516,10 @@ export class Spawner {
       const side = s === 0 ? -1 : 1;
       if (this.ambient.some((m) => m.side === side)) continue;
       const oncoming = Math.random() < 0.45;
-      const len = oncoming ? [12, 24][Math.floor(Math.random() * 2)] : [12, 24, 36][Math.floor(Math.random() * 3)];
-      const g = this.makeTrainObj(len, STYLES[Math.floor(Math.random() * STYLES.length)]);
+      const style = STYLES[Math.floor(Math.random() * STYLES.length)];
+      const len =
+        style === 'br' ? [22, 44][Math.floor(Math.random() * 2)] : oncoming ? [12, 24][Math.floor(Math.random() * 2)] : [12, 24, 36][Math.floor(Math.random() * 3)];
+      const g = this.makeTrainObj(len, style);
       const z = -C.SPAWN_DIST - len / 2;
       this.place(g, side * C.OUTER_X, z);
       this.ambient.push({ obj: g, z, len, vz: oncoming ? 22 + Math.random() * 8 : 0, side });

@@ -6,7 +6,7 @@ import { PASS_STYLES, LOCOS, CARS } from './assets';
 export type ObstacleKind = 'train' | 'container' | 'low' | 'high';
 export type TrainStyle = 'passenger' | 'freight' | 'poly' | 'hs';
 // the white Kenney passenger/poly/high-speed trains were far too common: passenger trains are now the painted truck-art ones
-const STYLES: TrainStyle[] = ['passenger', 'freight', 'passenger', 'freight', 'passenger', 'freight'];
+const STYLES: TrainStyle[] = ['passenger', 'freight', 'passenger', 'freight', 'passenger', 'freight', 'poly'];
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -436,8 +436,7 @@ export class Spawner {
 
   private makeTrainObj(len: number, style: TrainStyle) {
     const red = Math.random() < 0.5; // painted carriages: red or green
-    // only freight (containers, tanks, locomotives, blue/green containers) comes from the Kenney kit; passenger trains are painted
-    if (this.kit && style === 'freight') return this.kitTrain(len, style);
+    if (this.kit) return this.kitTrain(len, style); // the Kenney train models you sent
     const car = this.carOf(red);
     if (car) {
       const CAR_LEN = 13.96;

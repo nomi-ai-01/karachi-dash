@@ -442,14 +442,15 @@ export class Game {
       look.set(0, 1.0, 0);
     } else if (this.state === 'dead') {
       // come close so the fallen runner does not look tiny
-      pos.set(px * 0.6 + 0.5, 2.2, 3.6);
+      pos.set(px + 0.5, 2.2, 3.6);
       look.set(px, 0.4, 0);
     } else {
       // Subway-Surfer style chase camera: higher and further back
-      pos.set(px * 0.5, 3.5, 6.4);
-      look.set(px * 0.35, 1.2, -12);
+      // the camera stays in the runner's own lane (the lane next to it can hold a train that passes right beside the camera)
+      pos.set(px, 3.5, 6.4);
+      look.set(px * 0.7, 1.2, -12);
     }
-    const k = 1 - Math.exp(-dt * (this.state === 'menu' ? 4 : 7));
+    const k = 1 - Math.exp(-dt * (this.state === 'menu' ? 4 : 10));
     this.camPos.lerp(pos, k);
     this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);

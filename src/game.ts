@@ -22,6 +22,8 @@ export class Game {
   private pr = 1;
   private invuln = 0;
   private stumbleT = 0;
+  private hitSlowT = 0; // after scraping the side of a train the runner is slowed down for a moment
+  private stepT = 0;
   private slowT = 0;
   private slowN = 0;
   private buf: 'jump' | 'slide' | null = null;
@@ -58,8 +60,8 @@ export class Game {
     const sky = new THREE.Color(0xc4e2ff);
     this.scene.background = this.makeSky();
     this.scene.fog = new THREE.Fog(sky, 60, 128);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8a888, 2.0), new THREE.AmbientLight(0xffffff, 0.7));
-    const sun = new THREE.DirectionalLight(0xfff0d0, 3.2);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8a8, 2.7), new THREE.AmbientLight(0xffffff, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff0d0, 4.0);
     sun.position.set(-10, 18, -17);
     sun.target.position.set(0, 0, -25);
     this.scene.add(sun, sun.target);
@@ -207,6 +209,9 @@ export class Game {
   }
 
   private bindUi() {
+    document.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) audio.click();
+    });
     $('playBtn').onclick = () => {
       if (this.picking) return; // character still loading
       audio.unlock();
@@ -295,6 +300,7 @@ export class Game {
     this.buf = null;
     this.invuln = 0;
     this.stumbleT = 0;
+    this.hitSlowT = 0;
     this.player.setMenu();
     this.player.startRun();
     this.state = 'run';
@@ -346,7 +352,9 @@ export class Game {
       this.elapsed += dt;
       const ramp = Math.min(1, this.elapsed / 3);
       const base = Math.min(C.MAX_SPEED, C.BASE_SPEED + this.elapsed * C.RAMP);
-      this.speed = base * (0.7 + 0.3 * ramp);
+      this.hitSlowT = Math.max(0, this.hitSlowT - dt);
+      const slowF = this.hitSlowT > 0 ? 0.45 + 0.55 * (1 - this.hitSlowT / 1.4) : 1; // drops to 45% then speeds back up
+      this.speed = base * (0.7 + 0.3 * ramp) * slowF;
       const dz = this.speed * dt;
       this.dist += dz;
       this.world.update(dz);
@@ -378,13 +386,19 @@ export class Game {
         const front = hit.pz + hit.len / 2; // end of the obstacle that faces the player (one frame ago)
         const alongside = front > C.PLAYER_HD + 0.6; // its front had already passed the player: a side scrape
         const side = alongside && this.player.laneOffset() > 0.45 && this.player.prevLane !== this.player.lane;
-        if (side && this.stumbleT <= 0 && hit.kind !== 'train') {
+        if (side && this.stumbleT <= 0) {
           this.player.bounce();
           this.stumbleT = 5;
           this.invuln = 0.4;
           this.shake = 0.3;
-          audio.swish();
+          this.hitSlowT = 1.4;
+          audio.thud();
         } else this.crash();
+      }
+      this.stepT -= dt;
+      if (this.stepT <= 0 && this.player.y <= 0.02) {
+        audio.step();
+        this.stepT = Math.max(0.17, 0.32 - this.speed * 0.004);
       }
       this.hudT -= dt;
       if (this.hudT <= 0) this.updateHud();

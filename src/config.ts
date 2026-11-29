@@ -17,7 +17,7 @@ export const C = {
 
   FLOOR_Y: 0.2, // top of the sleepers: where the character's feet really stand
   PLAYER_H: 1.7,
-  VISUAL_H: 1.85, // drawn height of the boy (hitbox stays PLAYER_H)
+  VISUAL_H: 2.3, // drawn height of the boy (hitbox stays PLAYER_H)
   OUTER_TRACKS: false, // decorative side tracks + trains (reference uses 3 tracks only)
   SLIDE_H: 0.75,
   PLAYER_HW: 0.36,

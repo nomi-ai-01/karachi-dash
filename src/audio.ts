@@ -84,6 +84,24 @@ class AudioManager {
   private bg?: HTMLAudioElement;
 
   /** Background music (public/audio/music.mp3, ~0.8 MB, loops). */
+  /** footstep: short soft thud */
+  step() {
+    this.noise(0.06, 0.12, 700);
+  }
+  /** bumping the side of a train: heavy thud + scrape */
+  thud() {
+    this.tone(110, 0.25, 'sine', 0.35, 45);
+    this.noise(0.25, 0.25, 900);
+  }
+  /** button tap */
+  click() {
+    this.tone(660, 0.06, 'triangle', 0.12);
+  }
+  /** a train rushing past */
+  whoosh() {
+    this.noise(0.5, 0.12, 1800);
+  }
+
   startMusic() {
     if (!this.bg) {
       this.bg = new Audio('audio/music.mp3');

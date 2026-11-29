@@ -1,5 +1,5 @@
 // Karachi Dash service worker: after the first online visit the whole game works offline.
-const CACHE = 'karachi-dash-v3';
+const CACHE = 'karachi-dash-v4';
 self.addEventListener('install', (e) => {
   self.skipWaiting();
 });

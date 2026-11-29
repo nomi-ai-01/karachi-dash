@@ -3,7 +3,8 @@ import { C } from './config';
 import type { Assets } from './assets';
 import { World } from './world';
 import { Spawner } from './spawner';
-import { Player, CHARACTERS } from './player';
+import type { Obstacle } from './spawner';
+import { Player } from './player';
 import { audio } from './audio';
 import { loadSave, writeSave } from './save';
 
@@ -20,10 +21,8 @@ export class Game {
   private player: Player;
   private clock = new THREE.Clock();
   private pr = 1;
-  private invuln = 0;
+  private ignored: Obstacle | null = null; // the one thing we just scraped past (ignored until we are clear of it)
   private stumbleT = 0;
-  private hitSlowT = 0; // after scraping the side of a train the runner is slowed down for a moment
-  private stepT = 0;
   private slowT = 0;
   private slowN = 0;
   private buf: 'jump' | 'slide' | null = null;
@@ -57,11 +56,11 @@ export class Game {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     for (const t of Object.values(assets)) if (t instanceof THREE.Texture) t.anisotropy = maxAniso;
 
-    const sky = new THREE.Color(0xc4e2ff);
+    const sky = new THREE.Color(0xd6ebff);
     this.scene.background = this.makeSky();
-    this.scene.fog = new THREE.Fog(sky, 60, 128);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8a8, 2.7), new THREE.AmbientLight(0xffffff, 1.1));
-    const sun = new THREE.DirectionalLight(0xfff0d0, 4.0);
+    this.scene.fog = new THREE.Fog(sky, 40, 118);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xa59270, 1.3));
+    const sun = new THREE.DirectionalLight(0xfff0d0, 2.2);
     sun.position.set(-10, 18, -17);
     sun.target.position.set(0, 0, -25);
     this.scene.add(sun, sun.target);
@@ -84,12 +83,13 @@ export class Game {
   }
 
   async init() {
-    await this.player.load(this.save.char);
-    this.showCharName();
-    setTimeout(() => this.player.prefetchOthers(), 1500); // warm the cache for the other characters
+    await this.player.load();
     // build every material once now, so the first train/barrier doesn't freeze the game mid-run
     this.spawner.prewarm();
+    const warm = this.world.warmAll(); // one of every building/prop/train piece, so no shader compiles mid-run
+    this.scene.add(warm);
     this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(warm);
     this.spawner.reset();
     this.refreshMenu();
   }
@@ -115,8 +115,8 @@ export class Game {
     cv.height = 256;
     const c = cv.getContext('2d')!;
     const g = c.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#2f8cf0');
-    g.addColorStop(0.5, '#7cc3f8');
+    g.addColorStop(0, '#4f9fe8');
+    g.addColorStop(0.55, '#9fd0f5');
     g.addColorStop(1, '#d6ebff');
     c.fillStyle = g;
     c.fillRect(0, 0, 4, 256);
@@ -209,11 +209,7 @@ export class Game {
   }
 
   private bindUi() {
-    document.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('button')) audio.click();
-    });
     $('playBtn').onclick = () => {
-      if (this.picking) return; // character still loading
       audio.unlock();
       this.startGame();
     };
@@ -225,23 +221,6 @@ export class Game {
       this.setPaused(false);
       this.toMenu();
     };
-    const pick = async (d: number) => {
-      if (this.state !== 'menu' || this.picking) return;
-      this.picking = true;
-      const i = CHARACTERS.findIndex((c) => c.id === this.player.charId);
-      const next = CHARACTERS[(i + d + CHARACTERS.length) % CHARACTERS.length];
-      $('charName').textContent = 'Loading...';
-      try {
-        await this.player.select(next.id);
-        this.save.char = this.player.charId;
-        writeSave(this.save);
-      } finally {
-        this.picking = false;
-        this.showCharName();
-      }
-    };
-    $('charPrev').onclick = () => pick(-1);
-    $('charNext').onclick = () => pick(1);
     const mute = $('muteBtn');
     mute.onclick = () => {
       audio.unlock();
@@ -270,16 +249,11 @@ export class Game {
       if (ok) audio.slide();
       return;
     }
-    // no sound when changing track (left / right)
+    if (ok) audio.swish();
   }
 
   private show(id: string, on: boolean) {
     $(id).classList.toggle('hidden', !on);
-  }
-
-  private picking = false;
-  private showCharName() {
-    $('charName').textContent = CHARACTERS.find((c) => c.id === this.player.charId)?.name ?? '';
   }
 
   private refreshMenu() {
@@ -298,9 +272,8 @@ export class Game {
     this.deadT = 0;
     this.paused = false;
     this.buf = null;
-    this.invuln = 0;
+    this.ignored = null;
     this.stumbleT = 0;
-    this.hitSlowT = 0;
     this.player.setMenu();
     this.player.startRun();
     this.state = 'run';
@@ -352,9 +325,7 @@ export class Game {
       this.elapsed += dt;
       const ramp = Math.min(1, this.elapsed / 3);
       const base = Math.min(C.MAX_SPEED, C.BASE_SPEED + this.elapsed * C.RAMP);
-      this.hitSlowT = Math.max(0, this.hitSlowT - dt);
-      const slowF = this.hitSlowT > 0 ? 0.45 + 0.55 * (1 - this.hitSlowT / 1.4) : 1; // drops to 45% then speeds back up
-      this.speed = base * (0.7 + 0.3 * ramp) * slowF;
+      this.speed = base * (0.7 + 0.3 * ramp);
       const dz = this.speed * dt;
       this.dist += dz;
       this.world.update(dz);
@@ -371,34 +342,31 @@ export class Game {
       }
 
       const h = this.player.hitHeight;
-      const got = this.spawner.collect(this.player.x, this.player.y, h);
+      const px = this.player.x;
+      const py = this.player.y + C.FLOOR; // feet height in world space (the sleepers are 0.2 high)
+      const got = this.spawner.collect(px, py, h);
       if (got > 0) {
         this.coinsRun += got;
         audio.coin();
       }
       this.score = Math.floor(this.dist) + this.coinsRun * 10;
-      this.invuln = Math.max(0, this.invuln - dt);
       this.stumbleT = Math.max(0, this.stumbleT - dt);
-      const hit = this.invuln <= 0 ? this.spawner.collides(this.player.x, this.player.y, h) : null;
+
+      // collisions: there is NO invulnerability any more. After a side scrape only that one obstacle is ignored,
+      // until we are clear of it; everything else (e.g. a train standing in the lane we bounce back to) still kills.
+      if (this.ignored && !this.spawner.touches(this.ignored, px, py, h, dz, dt)) this.ignored = null;
+      const hit = this.spawner.collides(px, py, h, this.ignored, dz, dt);
       if (hit) {
-        // Subway Surfers rule: scraping the SIDE of something while changing lane = stumble (go back, keep running).
-        // Running into the FRONT of a train / barrier, or a second hit within 5 s, ends the run.
-        const front = hit.pz + hit.len / 2; // end of the obstacle that faces the player (one frame ago)
-        const alongside = front > C.PLAYER_HD + 0.6; // its front had already passed the player: a side scrape
-        const side = alongside && this.player.laneOffset() > 0.45 && this.player.prevLane !== this.player.lane;
-        if (side && this.stumbleT <= 0) {
+        // Subway Surfers rule: sliding sideways into the SIDE of something that was already beside us = stumble
+        // (jump back to the old lane, keep running, once per 5 s). Hitting the FRONT of anything ends the run.
+        const sliding = this.player.laneOffset() > 0.45 && this.player.prevLane !== this.player.lane;
+        if (sliding && this.spawner.wasAlongside(hit, dz, dt) && this.stumbleT <= 0) {
           this.player.bounce();
           this.stumbleT = 5;
-          this.invuln = 0.4;
+          this.ignored = hit;
           this.shake = 0.3;
-          this.hitSlowT = 1.4;
-          audio.thud();
+          audio.swish();
         } else this.crash();
-      }
-      this.stepT -= dt;
-      if (this.stepT <= 0 && this.player.y <= 0.02) {
-        audio.step();
-        this.stepT = Math.max(0.17, 0.32 - this.speed * 0.004);
       }
       this.hudT -= dt;
       if (this.hudT <= 0) this.updateHud();
@@ -440,17 +408,12 @@ export class Game {
     if (this.state === 'menu') {
       pos.set(1.1, 1.5, 4.0);
       look.set(0, 1.0, 0);
-    } else if (this.state === 'dead') {
-      // come close so the fallen runner does not look tiny
-      pos.set(px + 0.5, 2.2, 3.6);
-      look.set(px, 0.4, 0);
     } else {
       // Subway-Surfer style chase camera: higher and further back
-      // the camera stays in the runner's own lane (the lane next to it can hold a train that passes right beside the camera)
-      pos.set(px, 3.5, 6.4);
-      look.set(px * 0.7, 1.2, -12);
+      pos.set(px * 0.5, 3.5, 6.4);
+      look.set(px * 0.35, 1.2, -12);
     }
-    const k = 1 - Math.exp(-dt * (this.state === 'menu' ? 4 : 10));
+    const k = 1 - Math.exp(-dt * (this.state === 'menu' ? 4 : 7));
     this.camPos.lerp(pos, k);
     this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);

@@ -10,11 +10,6 @@ const MIXAMO_DIR = 'models/mixamo/';
 const KID_DIR = 'models/kid/';
 
 interface CharacterSet {
-  id: string; // saved in localStorage + used by the menu selector
-  name: string; // shown in the menu
-  hidden?: boolean; // fallback only, not selectable in the menu
-  keepMaps?: boolean; // FBX carries its own (embedded) textures: do not force a texture on it
-  slideHipScale?: number; // clip borrowed from another character: scale hips height to this skeleton
   dir: string;
   main: string; // skinned character file
   mainHasRun: boolean; // true: main file also holds the run clip
@@ -28,8 +23,6 @@ interface CharacterSet {
 // Ch46 (Mixamo) is tried first, then the kid, then the old Mixamo character.
 const SETS: CharacterSet[] = [
   {
-    id: 'ch46',
-    name: 'Ch46',
     dir: 'models/ch46/',
     main: 'Character.fbx',
     mainHasRun: false,
@@ -46,64 +39,6 @@ const SETS: CharacterSet[] = [
     ],
   },
   {
-    id: 'ch03',
-    name: 'Ch03',
-    dir: 'models/ch03/',
-    main: 'Character.fbx',
-    mainHasRun: false,
-    keepMaps: true,
-    jumpLand: 0.7,
-    dieStart: 1.9,
-    flattenJump: true,
-    slideHipScale: 1.19, // Ch03's own Running_Slide.fbx had no animation: Granny's slide is used on Ch03's skeleton
-    clips: [
-      ['run', 'Run.fbx'],
-      ['idle', 'Idle.fbx'],
-      ['jump', 'Jump.fbx'],
-      ['slide', 'Slide.fbx'],
-      ['die', 'Die.fbx'],
-    ],
-  },
-  {
-    id: 'granny',
-    name: 'Sporty Granny',
-    dir: 'models/granny/',
-    main: 'Character.fbx',
-    mainHasRun: false,
-    keepMaps: true,
-    jumpLand: 0.78,
-    dieStart: 1.9,
-    flattenJump: true,
-    clips: [
-      ['run', 'Run.fbx'],
-      ['idle', 'Idle.fbx'],
-      ['jump', 'Jump.fbx'],
-      ['slide', 'Slide.fbx'],
-      ['die', 'Die.fbx'],
-    ],
-  },
-  {
-    id: 'eve',
-    name: 'Eve',
-    dir: 'models/eve/',
-    main: 'Character.fbx',
-    mainHasRun: false,
-    keepMaps: true,
-    jumpLand: 0.77,
-    dieStart: 0.9,
-    flattenJump: true,
-    clips: [
-      ['run', 'Run.fbx'],
-      ['idle', 'Idle.fbx'],
-      ['jump', 'Jump.fbx'],
-      ['slide', 'Slide.fbx'],
-      ['die', 'Die.fbx'],
-    ],
-  },
-  {
-    id: 'kid',
-    name: 'Kid',
-    hidden: true,
     dir: KID_DIR,
     main: 'Running.fbx',
     mainHasRun: true,
@@ -117,9 +52,6 @@ const SETS: CharacterSet[] = [
     ],
   },
   {
-    id: 'mixamo',
-    name: 'Mixamo',
-    hidden: true,
     dir: MIXAMO_DIR,
     main: 'Running.fbx',
     mainHasRun: true,
@@ -132,17 +64,6 @@ const SETS: CharacterSet[] = [
     ],
   },
 ];
-/** Characters the menu can switch between. */
-export const CHARACTERS = SETS.filter((s) => !s.hidden).map((s) => ({ id: s.id, name: s.name }));
-interface CharBundle {
-  main: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
-  actions: Partial<Record<Anim, THREE.AnimationAction>>;
-  footOff: Partial<Record<Anim, number>>;
-  baseY: number;
-  jumpLand: number;
-  dieStart: number;
-}
 const AIR_TIME = (2 * C.JUMP_V) / C.GRAVITY;
 
 /**
@@ -173,10 +94,6 @@ export class Player {
   private running = false;
   private jumpLand = 1;
   private dieStart = 0;
-  private main?: THREE.Object3D; // the skinned character
-  private baseY = 0;
-  private footOff: Partial<Record<Anim, number>> = {}; // per animation: lift so the lowest foot touches the floor
-  private lean = 0;
 
   constructor(private assets: Assets) {
     this.root.add(this.visual);
@@ -185,7 +102,7 @@ export class Player {
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2, depthWrite: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = C.FLOOR_Y + 0.02; // sits on the sleepers
+    this.shadow.position.y = C.FLOOR + 0.02; // sits on the sleepers
     this.visual.rotation.y = this.yawTarget;
   }
 
@@ -193,60 +110,10 @@ export class Player {
     return this.slideT > 0 ? C.SLIDE_H : C.PLAYER_H;
   }
 
-  charId = SETS[0].id;
-  // characters that were loaded once stay in memory: switching back is instant
-  private bundles = new Map<string, CharBundle>();
-
-  /** Switch to another character (used by the menu selector). */
-  async select(id: string) {
-    if (id === this.charId && this.main) return;
-    this.mixer?.stopAllAction();
-    this.visual.clear();
-    const b = this.bundles.get(id);
-    if (b) {
-      this.main = b.main;
-      this.mixer = b.mixer;
-      this.actions = b.actions;
-      this.footOff = b.footOff;
-      this.baseY = b.baseY;
-      this.jumpLand = b.jumpLand;
-      this.dieStart = b.dieStart;
-      this.animated = true;
-      this.charId = id;
-      this.visual.add(b.main);
-      this.current = undefined;
-      this.setMenu();
-      return;
-    }
-    this.main = undefined;
-    this.mixer = undefined;
-    this.actions = {};
-    this.footOff = {};
-    this.animated = false;
-    this.current = undefined;
-    await this.load(id);
-  }
-
-  /** Download the files of the other characters in the background (browser/service-worker cache), so a later switch is fast. */
-  prefetchOthers() {
-    const urls = SETS.filter((s) => !s.hidden && s.id !== this.charId).flatMap((s) => [s.main, ...s.clips.map(([, f]) => f)].map((f) => `${s.dir}${f}`));
-    (async () => {
-      for (const u of urls) {
-        try {
-          await fetch(u);
-        } catch {
-          /* offline or missing: ignore */
-        }
-      }
-    })();
-  }
-
-  async load(wanted?: string) {
+  async load() {
     const fbx = new FBXLoader();
-    // the wanted character goes first, the others are only fallbacks
-    const order = [...SETS].sort((a, b) => Number(b.id === wanted) - Number(a.id === wanted));
 
-    for (const set of order) {
+    for (const set of SETS) {
       let main: THREE.Group;
       try {
         main = await fbx.loadAsync(`${set.dir}${set.main}`);
@@ -268,10 +135,7 @@ export class Player {
           }
         }
 
-        this.setupFbx(main, tex, !!set.keepMaps);
-        this.main = main;
-        this.charId = set.id;
-        this.baseY = main.position.y;
+        this.setupFbx(main, tex);
         this.mixer = new THREE.AnimationMixer(main);
         this.jumpLand = set.jumpLand ?? 1;
         this.dieStart = set.dieStart ?? 0;
@@ -279,8 +143,6 @@ export class Player {
         const register = (name: Anim, clip: THREE.AnimationClip) => {
           clip.name = name;
           // Mixamo clips can carry forward root motion; keep the body in place.
-          this.pruneTracks(clip, main);
-          if (name === 'slide' && set.slideHipScale) this.scaleHips(clip, set.slideHipScale);
           this.lockRoot(clip, name !== 'idle', name === 'jump' && !!set.flattenJump);
           this.actions[name] = this.mixer!.clipAction(clip);
         };
@@ -320,24 +182,13 @@ export class Player {
         }
         this.mixer.update(0);
         this.mixer.stopAllAction();
-        this.calibrateFeet();
+        this.calibrateFeet(main);
         console.info('[Player] Animations ready:', Object.keys(this.actions).join(', '));
-        this.bundles.set(set.id, {
-          main,
-          mixer: this.mixer!,
-          actions: this.actions,
-          footOff: this.footOff,
-          baseY: this.baseY,
-          jumpLand: this.jumpLand,
-          dieStart: this.dieStart,
-        });
         this.setMenu();
         return;
       } catch (err) {
         console.error(`[Player] Setup of ${set.dir} failed; trying next set`, err);
         this.visual.clear();
-        this.main = undefined;
-        this.footOff = {};
         this.mixer = undefined;
         this.actions = {};
         this.animated = false;
@@ -350,50 +201,36 @@ export class Player {
   }
 
   /**
-   * The feet sank into the track because the character was only aligned in its T-pose.
-   * Here every clip is sampled and the model is lifted so that its lowest point (the sole of the foot)
-   * stands exactly on the sleepers (C.FLOOR_Y) in that animation.
+   * The model is placed using its bind pose (arms out), but while running the hips drop and the feet can end up
+   * below it. Sample the run clip, find the lowest point of the body and shift the model so the lowest foot is at 0.
    */
-  private calibrateFeet() {
-    const main = this.main;
-    const mixer = this.mixer;
-    if (!main || !mixer) return;
+  private calibrateFeet(obj: THREE.Object3D) {
     try {
-      const box = new THREE.Box3();
-      this.root.position.set(0, 0, 0);
-      for (const name of Object.keys(this.actions) as Anim[]) {
-        const a = this.actions[name]!;
-        const dur = a.getClip().duration;
-        let min = Infinity;
-        mixer.stopAllAction();
-        a.reset();
-        a.enabled = true;
-        a.setEffectiveWeight(1);
-        a.setLoop(THREE.LoopRepeat, Infinity);
-        a.timeScale = 1;
-        a.play();
-        const N = 4;
-        for (let i = 0; i < N; i++) {
-          a.time = (i / N) * dur;
-          mixer.update(0);
-          this.root.updateMatrixWorld(true);
-          box.makeEmpty().expandByObject(main, true);
-          min = Math.min(min, box.min.y);
-        }
-        if (Number.isFinite(min)) this.footOff[name] = C.FLOOR_Y - min + main.position.y - this.baseY;
-        a.stop();
+      const a = this.actions.run;
+      if (!a || !this.mixer) return;
+      const dur = a.getClip().duration;
+      a.reset();
+      a.enabled = true;
+      a.setEffectiveWeight(1);
+      a.play();
+      let lo = Infinity;
+      const N = 10;
+      for (let i = 0; i < N; i++) {
+        a.time = (dur * i) / N;
+        this.mixer.update(0);
+        obj.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(obj, true);
+        if (Number.isFinite(b.min.y)) lo = Math.min(lo, b.min.y);
       }
-      mixer.stopAllAction();
-      console.info('[Player] Foot offsets:', JSON.stringify(this.footOff));
-    } catch (err) {
-      console.warn('[Player] Foot calibration failed, using default floor lift', err);
-      this.footOff = {};
+      a.stop();
+      this.mixer.stopAllAction();
+      if (Number.isFinite(lo) && Math.abs(lo) < 0.6) {
+        obj.position.y -= lo;
+        console.info('[Player] feet offset fixed by', lo.toFixed(3));
+      }
+    } catch (e) {
+      console.warn('[Player] feet calibration skipped', e);
     }
-  }
-
-  private applyFeet(name: Anim) {
-    if (!this.main) return;
-    this.main.position.y = this.baseY + (this.footOff[name] ?? C.FLOOR_Y);
   }
 
   /** Mixamo exports contain a dummy "Take 001" stack: use the clip that really has motion. */
@@ -426,23 +263,7 @@ export class Player {
     }
   }
 
-  /** A clip taken from another character may name bones this skeleton does not have: drop those tracks. */
-  private pruneTracks(clip: THREE.AnimationClip, root: THREE.Object3D) {
-    clip.tracks = clip.tracks.filter((tr) => {
-      const node = tr.name.slice(0, tr.name.lastIndexOf('.'));
-      return !!root.getObjectByName(node);
-    });
-  }
-
-  /** Scale the hips translation of a borrowed clip to the height of this skeleton. */
-  private scaleHips(clip: THREE.AnimationClip, k: number) {
-    for (const tr of clip.tracks) {
-      if (!tr.name.endsWith('.position') || !/Hips/i.test(tr.name)) continue;
-      for (let i = 0; i < tr.values.length; i++) tr.values[i] *= k;
-    }
-  }
-
-  private setupFbx(obj: THREE.Group, forceMap?: THREE.Texture, keepMaps = false) {
+  private setupFbx(obj: THREE.Group, forceMap?: THREE.Texture) {
     obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
     const h = Math.max(0.001, box.max.y - box.min.y);
@@ -457,23 +278,6 @@ export class Player {
       mesh.frustumCulled = false;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats as THREE.MeshPhongMaterial[]) {
-        if (keepMaps) {
-          // textures come embedded in the FBX (diffuse only): no normal/specular, face parts keep their alpha
-          m.normalMap = null;
-          m.specularMap = null;
-          if (m.alphaMap) {
-            m.alphaMap = null;
-            m.transparent = true;
-            m.alphaTest = 0.05;
-            m.polygonOffset = true;
-            m.polygonOffsetFactor = -2;
-          }
-          if (m.map) m.color?.set(0xffffff);
-          m.specular?.set(0x111111);
-          m.shininess = 8;
-          m.needsUpdate = true;
-          continue;
-        }
         if (forceMap) {
           m.map = forceMap;
           m.normalMap = null;
@@ -616,7 +420,6 @@ export class Player {
       if (other && other !== a) other.fadeOut(0.12);
     }
     a.fadeIn(0.12).play();
-    this.applyFeet(name);
     this.current = name;
   }
 
@@ -650,24 +453,23 @@ export class Player {
       }
     }
 
-    this.root.position.set(this.x, this.y, 0);
+    this.root.position.set(this.x, this.y + C.FLOOR, 0); // feet stand ON the sleepers, not inside them
     this.visual.rotation.z = THREE.MathUtils.clamp((this.x - tx) * 0.1, -0.3, 0.3);
     this.visual.rotation.y += (this.yawTarget - this.visual.rotation.y) * (1 - Math.exp(-dt * 8));
+    if (this.animated) {
+      // Subway Surfers style: lean forward while running, upright otherwise
+      const lean = this.running && this.alive && this.current === 'run' ? -0.12 : 0;
+      this.visual.rotation.x += (lean - this.visual.rotation.x) * (1 - Math.exp(-dt * 8));
+    }
 
     const sc = THREE.MathUtils.clamp(1 - this.y * 0.25, 0.5, 1);
     this.shadow.scale.setScalar(sc);
-    this.shadow.position.set(this.x, C.FLOOR_Y + 0.02, 0);
+    this.shadow.position.set(this.x, C.FLOOR + 0.02, 0);
 
-    if (this.animated) {
-      // Subway-Surfers style: the runner leans forward while running, upright otherwise
-      const want = this.running && this.alive && this.current === 'run' ? -0.14 : 0;
-      this.lean += (want - this.lean) * (1 - Math.exp(-dt * 8));
-      this.visual.rotation.x = this.lean;
-    }
     if (this.mixer) {
       if (this.current === 'run') {
         const a = this.actions.run;
-        if (a) a.timeScale = THREE.MathUtils.clamp(speed / 20, 1.0, 1.5);
+        if (a) a.timeScale = THREE.MathUtils.clamp(speed / 17, 1.15, 1.7); // quick, energetic steps
       }
       this.mixer.update(dt);
     }

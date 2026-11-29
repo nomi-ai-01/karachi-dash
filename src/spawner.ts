@@ -388,7 +388,6 @@ export class Spawner {
     const rnd = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
     const ok = (names: string[]) => names.filter((n) => k.parts[n]);
 
-    if (style === 'br' && this.has('br-deltic')) return pick([22, 44]);
     if (style === 'br' && this.has('br-deltic')) {
       // rear -> front: carriages (all the same kind) then the locomotive; natural lengths (no stretching)
       const locos = ok(['br-deltic', 'br-ic125']);

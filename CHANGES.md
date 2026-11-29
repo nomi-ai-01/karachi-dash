@@ -31,3 +31,14 @@ low_poly_town (1M tris, 68 MB), bombardier (380k tris), train_car_56 (229k tris,
 - Naye buildings: Kenney City Kit Commercial (10) + Industrial (8) -> `public/models/commercial/`, `industrial/`.
 - Naye trees: `tree_low_poly` (2 trees) + `fir` -> `public/models/trees/`. Raste ke kinare palms ke saath aate hain.
 - Nahi use hua: `61-low-poly-ground.rar` (RAR file khul nahi saki, zip bana ke bhejein) aur `.blend` trees (Blender file, game mein seedha nahi chalti).
+
+## Update 2 (fixes)
+- **Safed (white) train**: Kenney ki safed passenger/poly/high-speed trains hata di. Passenger train ab painted truck-art (red/green) wali hai, freight Kenney containers/tanks/locomotives wali.
+- **Train se takra ke kill na hona**: asal wajah hit-box thi (train 2.6m chorri, hit-box 2.3m). Ab train ki hit-box poori chorai ki hai, player ki chorai thori barhai, aur train se takrane par hamesha game over (stumble sirf barriers par).
+- **Roshni**: hemisphere 2.0 + ambient 0.7 + sun 3.2, sky zyada roshan. Game over/pause overlay halka kiya (#0005).
+- **Zameen aur lakri ka rang**: zameen greyer gravel, sleepers garam orange wood.
+- **Marne ke baad chota nazar aana**: marne par camera qareeb aa kar character par focus karta hai.
+- **Offline**: `public/sw.js` (service worker) + `manifest.webmanifest`. Pehli dafa internet se khol lein, game poori cache ho jati hai, phir offline chalti hai. Chrome menu -> "Add to Home screen" se app ki tarah install bhi ho sakti hai.
+- **Character badalna tez**: ek dafa load hone ke baad character memory mein rehta hai (dobara switch instant), baqi characters ki files background mein pehle se download ho jati hain, foot-calibration ke samples 8 se 4.
+- **Buildings**: Kenney Commercial (18) + Industrial (20) sab buildings.
+- `61-low-poly-ground.rar`: andar sirf 4 render screenshots (PNG) aur ek `.c4d` (Cinema 4D) file hai, game mein nahi lag sakti.

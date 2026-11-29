@@ -20,6 +20,6 @@ export const C = {
   VISUAL_H: 1.85, // drawn height of the boy (hitbox stays PLAYER_H)
   OUTER_TRACKS: false, // decorative side tracks + trains (reference uses 3 tracks only)
   SLIDE_H: 0.75,
-  PLAYER_HW: 0.3,
+  PLAYER_HW: 0.36,
   PLAYER_HD: 0.3,
 } as const;

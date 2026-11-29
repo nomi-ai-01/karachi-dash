@@ -116,6 +116,15 @@ const SETS: CharacterSet[] = [
 ];
 /** Characters the menu can switch between. */
 export const CHARACTERS = SETS.filter((s) => !s.hidden).map((s) => ({ id: s.id, name: s.name }));
+interface CharBundle {
+  main: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Partial<Record<Anim, THREE.AnimationAction>>;
+  footOff: Partial<Record<Anim, number>>;
+  baseY: number;
+  jumpLand: number;
+  dieStart: number;
+}
 const AIR_TIME = (2 * C.JUMP_V) / C.GRAVITY;
 
 /**
@@ -167,11 +176,30 @@ export class Player {
   }
 
   charId = SETS[0].id;
+  // characters that were loaded once stay in memory: switching back is instant
+  private bundles = new Map<string, CharBundle>();
 
   /** Switch to another character (used by the menu selector). */
   async select(id: string) {
     if (id === this.charId && this.main) return;
+    this.mixer?.stopAllAction();
     this.visual.clear();
+    const b = this.bundles.get(id);
+    if (b) {
+      this.main = b.main;
+      this.mixer = b.mixer;
+      this.actions = b.actions;
+      this.footOff = b.footOff;
+      this.baseY = b.baseY;
+      this.jumpLand = b.jumpLand;
+      this.dieStart = b.dieStart;
+      this.animated = true;
+      this.charId = id;
+      this.visual.add(b.main);
+      this.current = undefined;
+      this.setMenu();
+      return;
+    }
     this.main = undefined;
     this.mixer = undefined;
     this.actions = {};
@@ -179,6 +207,20 @@ export class Player {
     this.animated = false;
     this.current = undefined;
     await this.load(id);
+  }
+
+  /** Download the files of the other characters in the background (browser/service-worker cache), so a later switch is fast. */
+  prefetchOthers() {
+    const urls = SETS.filter((s) => !s.hidden && s.id !== this.charId).flatMap((s) => [s.main, ...s.clips.map(([, f]) => f)].map((f) => `${s.dir}${f}`));
+    (async () => {
+      for (const u of urls) {
+        try {
+          await fetch(u);
+        } catch {
+          /* offline or missing: ignore */
+        }
+      }
+    })();
   }
 
   async load(wanted?: string) {
@@ -262,6 +304,15 @@ export class Player {
         this.mixer.stopAllAction();
         this.calibrateFeet();
         console.info('[Player] Animations ready:', Object.keys(this.actions).join(', '));
+        this.bundles.set(set.id, {
+          main,
+          mixer: this.mixer!,
+          actions: this.actions,
+          footOff: this.footOff,
+          baseY: this.baseY,
+          jumpLand: this.jumpLand,
+          dieStart: this.dieStart,
+        });
         this.setMenu();
         return;
       } catch (err) {
@@ -303,7 +354,7 @@ export class Player {
         a.setLoop(THREE.LoopRepeat, Infinity);
         a.timeScale = 1;
         a.play();
-        const N = 8;
+        const N = 4;
         for (let i = 0; i < N; i++) {
           a.time = (i / N) * dur;
           mixer.update(0);

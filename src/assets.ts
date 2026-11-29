@@ -80,8 +80,8 @@ const EXTRA_BUILDINGS: [string, 'city'][] = [
 
 // Kenney City Kit (Commercial + Industrial) buildings: public/models/commercial/ and public/models/industrial/
 const CITY_KIT_BUILDINGS: string[] = [
-  ...['a', 'b', 'd', 'e', 'g', 'i', 'k', 'm', 'skyscraper-a', 'skyscraper-c'].map((n) => `commercial/building-${n}`),
-  ...['a', 'c', 'e', 'g', 'i', 'k', 'm', 'o'].map((n) => `industrial/building-${n}`),
+  ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'skyscraper-a', 'skyscraper-b', 'skyscraper-c', 'skyscraper-d'].map((n) => `commercial/building-${n}`),
+  ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't'].map((n) => `industrial/building-${n}`),
 ];
 
 /** Roadside trees (public/models/trees/): two from tree.glb + one fir. Any file that fails is skipped. */

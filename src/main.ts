@@ -4,6 +4,13 @@ import { Game } from './game';
 const loading = document.getElementById('loading')!;
 const bar = document.getElementById('loadbar')!;
 
+// offline support: a service worker caches the game after the first visit
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('[SW] register failed', e));
+  });
+}
+
 (async () => {
   try {
     const assets = await loadAssets((p) => {

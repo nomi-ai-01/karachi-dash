@@ -58,8 +58,8 @@ export class Game {
     const sky = new THREE.Color(0xd6ebff);
     this.scene.background = this.makeSky();
     this.scene.fog = new THREE.Fog(sky, 40, 118);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xa59270, 1.3));
-    const sun = new THREE.DirectionalLight(0xfff0d0, 2.2);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8a888, 2.0), new THREE.AmbientLight(0xffffff, 0.7));
+    const sun = new THREE.DirectionalLight(0xfff0d0, 3.2);
     sun.position.set(-10, 18, -17);
     sun.target.position.set(0, 0, -25);
     this.scene.add(sun, sun.target);
@@ -84,6 +84,7 @@ export class Game {
   async init() {
     await this.player.load(this.save.char);
     this.showCharName();
+    setTimeout(() => this.player.prefetchOthers(), 1500); // warm the cache for the other characters
     // build every material once now, so the first train/barrier doesn't freeze the game mid-run
     this.spawner.prewarm();
     this.renderer.compile(this.scene, this.camera);
@@ -112,8 +113,8 @@ export class Game {
     cv.height = 256;
     const c = cv.getContext('2d')!;
     const g = c.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#4f9fe8');
-    g.addColorStop(0.55, '#9fd0f5');
+    g.addColorStop(0, '#2f8cf0');
+    g.addColorStop(0.5, '#7cc3f8');
     g.addColorStop(1, '#d6ebff');
     c.fillStyle = g;
     c.fillRect(0, 0, 4, 256);
@@ -377,7 +378,7 @@ export class Game {
         const front = hit.pz + hit.len / 2; // end of the obstacle that faces the player (one frame ago)
         const alongside = front > C.PLAYER_HD + 0.6; // its front had already passed the player: a side scrape
         const side = alongside && this.player.laneOffset() > 0.45 && this.player.prevLane !== this.player.lane;
-        if (side && this.stumbleT <= 0) {
+        if (side && this.stumbleT <= 0 && hit.kind !== 'train') {
           this.player.bounce();
           this.stumbleT = 5;
           this.invuln = 0.4;
@@ -425,6 +426,10 @@ export class Game {
     if (this.state === 'menu') {
       pos.set(1.1, 1.5, 4.0);
       look.set(0, 1.0, 0);
+    } else if (this.state === 'dead') {
+      // come close so the fallen runner does not look tiny
+      pos.set(px * 0.6 + 0.5, 2.2, 3.6);
+      look.set(px, 0.4, 0);
     } else {
       // Subway-Surfer style chase camera: higher and further back
       pos.set(px * 0.5, 3.5, 6.4);

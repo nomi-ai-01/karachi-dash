@@ -5,7 +5,8 @@ import { PASS_STYLES, LOCOS, CARS } from './assets';
 
 export type ObstacleKind = 'train' | 'container' | 'low' | 'high';
 export type TrainStyle = 'passenger' | 'freight' | 'poly' | 'hs';
-const STYLES: TrainStyle[] = ['passenger', 'freight', 'passenger', 'freight', 'poly', 'hs'];
+// the white Kenney passenger/poly/high-speed trains were far too common: passenger trains are now the painted truck-art ones
+const STYLES: TrainStyle[] = ['passenger', 'freight', 'passenger', 'freight', 'passenger', 'freight'];
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -434,8 +435,9 @@ export class Spawner {
   }
 
   private makeTrainObj(len: number, style: TrainStyle) {
-    const red = style === 'passenger' || style === 'hs';
-    if (this.kit) return this.kitTrain(len, style);
+    const red = Math.random() < 0.5; // painted carriages: red or green
+    // only freight (containers, tanks, locomotives, blue/green containers) comes from the Kenney kit; passenger trains are painted
+    if (this.kit && style === 'freight') return this.kitTrain(len, style);
     const car = this.carOf(red);
     if (car) {
       const CAR_LEN = 13.96;
@@ -482,7 +484,7 @@ export class Spawner {
     const g = this.makeTrainObj(len, style);
     this.place(g, x, z);
     // hit-box width follows the model that is really drawn
-    const hw = (g.userData.hw as number | undefined) ?? 1.15;
+    const hw = (g.userData.hw as number | undefined) ?? 1.3; // painted box train is 2.6 m wide
     this.obstacles.push({ kind: 'train', x, z, pz: z, len, hw, y0: 0.4, y1: 3.6, vz, obj: g });
   }
 

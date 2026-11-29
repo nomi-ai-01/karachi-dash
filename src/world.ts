@@ -11,6 +11,8 @@ export class World {
   private groundGeo: THREE.PlaneGeometry;
   private groundMat: THREE.MeshLambertMaterial;
   private paveGeo: THREE.PlaneGeometry;
+  private sandGeo = new THREE.PlaneGeometry(200, C.SEG_LEN); // wide ground: no sky can show below / between the buildings
+  private sandMat = new THREE.MeshLambertMaterial({ color: 0xd8c39a });
   private paveMat = new THREE.MeshLambertMaterial({ color: 0x9a8f80 });
   private sleeperGeo = new THREE.BoxGeometry(2.3, 0.18, 0.5);
   private sleeperMat: THREE.MeshLambertMaterial;
@@ -132,6 +134,10 @@ export class World {
     const L = C.SEG_LEN;
 
     // ballast + side pavements
+    const sand = new THREE.Mesh(this.sandGeo, this.sandMat);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.y = -0.05;
+    g.add(sand);
     const ground = new THREE.Mesh(this.groundGeo, this.groundMat);
     ground.receiveShadow = true;
     ground.rotation.x = -Math.PI / 2;

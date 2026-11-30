@@ -48,3 +48,7 @@ Then check the browser console for `[Player] Mixamo animations ready`. If any an
 - Side facades, pavements, palms, and poles were moved inward to reduce the empty side gaps.
 
 Note: if the new FBX itself has a short/chibi body shape or lacks the embroidered vest texture, a new proportion-correct character model/UV texture is required. Uniform scaling cannot lengthen arms or legs independently.
+
+## Stumble (side takkar) animation
+Mixamo -> "Stumble Backwards" (ya "Hit Reaction") chunein -> Download: Format FBX Binary, Skin = Without Skin, FPS 30.
+File ka naam `Stumble.fbx` rakh kar us character ke folder mein daal dein (`public/models/ch03/`, `granny/`, `eve/`, `ch46/`).

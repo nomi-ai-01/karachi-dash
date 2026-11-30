@@ -49,3 +49,25 @@ low_poly_town (1M tris, 68 MB), bombardier (380k tris), train_car_56 (229k tris,
 - **Eve**: naya character (`public/models/eve/`, Die = Walking_To_Dying).
 - **Karachi sign** chhota aur uncha, **pull (footbridge)** uncha. **Fog** kam aur halka neela (door ki cheezein safed nahi).
 - Service worker cache version v4.
+
+## Update 4
+- Train ke SIDE se takrane par ab game over nahi: stumble + speed ~45% tak slow, phir wapas tez (1.4s). Saamne se takrana ya 5s ke andar doosri takkar = game over.
+- Character 25% bara (VISUAL_H 1.85 -> 2.3).
+- Roshni aur zyada (hemisphere 2.7, ambient 1.1, sun 4.0).
+- Nayi awazein: qadmon ki awaz, takkar ki thud, button click.
+
+## Update 5
+- Camera ab poori tarah player ki lane mein rehta hai (pehle aadha follow karta tha aur dusri lane ki train ke andar chala jata tha).
+- Music hata di. Uski jagah Subway Surfers jaisi awazein (`public/audio/*.mp3`, kul ~45KB): coin, jump, slide, thud (side takkar), crash + die (kill), start, step, click, horn. Apni recording lagani ho to wohi naam rakh kar file replace karein.
+
+## Update 6 (poori file ka review)
+- **Street life**: `public/models/props.glb` (0.55MB, aap ki purani `extra.glb` se nikala hua): khadi cars, SUV, van, bus, bus stop, bench, hydrant, cones, dumpster, fence — footpath par random aate hain.
+- **Camera** zyada qareeb (y 3.1, z 5.4) taake character Subway Surfers jaisa bara dikhe.
+- **Stumble animation (optional)**: kisi bhi character ke folder mein Mixamo ki `Stumble.fbx` rakh dein (without skin) — side se takrane par khud chalegi. Na ho to sirf thud + slow.
+- Faltu files hata di: `models/boy/*.fbx`, `models/kid`, `models/mixamo`, safed Kenney trains (diesel-box, electric-double, locomotive-passenger, tank-large, flatbed).
+- Sab referenced files (models, audio, tex) ki maujoodgi check ki (missing = 0). TypeScript type-check saaf.
+
+## Update 7
+- Naam **Trackoo** (title, loading, manifest, icons). Logo `public/logo.webp` menu aur loading screen par.
+- Deploy workflow ab `main` aur `master` dono par chalta hai.
+- Agar site par "File load nahi hui ... /src/main.ts" aaye: GitHub -> Settings -> Pages -> Source = **GitHub Actions**.

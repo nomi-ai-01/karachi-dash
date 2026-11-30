@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { C } from './config';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Assets } from './assets';
-import { unitModel } from './assets';
-import type { UnitModel } from './assets';
+import type { Assets, BuildingTpl, Prepped, PropTpl } from './assets';
 
 /** Endless scrolling Karachi: railway tracks, buildings, palms, wires, gantry sign, landmarks. */
 export class World {
@@ -13,6 +11,8 @@ export class World {
   private groundGeo: THREE.PlaneGeometry;
   private groundMat: THREE.MeshLambertMaterial;
   private paveGeo: THREE.PlaneGeometry;
+  private sandGeo = new THREE.PlaneGeometry(200, C.SEG_LEN); // wide ground: no sky can show below / between the buildings
+  private sandMat = new THREE.MeshLambertMaterial({ color: 0xd8c39a });
   private paveMat = new THREE.MeshLambertMaterial({ color: 0x9a8f80 });
   private sleeperGeo = new THREE.BoxGeometry(2.3, 0.18, 0.5);
   private sleeperMat: THREE.MeshLambertMaterial;
@@ -55,30 +55,26 @@ export class World {
     ['SIALKOT', 'سیالکوٹ'],
   ];
   private bModel?: THREE.Group;
-  private houses: THREE.Object3D[] = [];
-  private parts: Record<string, THREE.Object3D> = {};
-  private units = new Map<string, UnitModel | undefined>();
-  private buildingNames: string[] = [];
-  private bag: string[] = [];
-  private lastPick = '';
+  private tpls: BuildingTpl[] = [];
+  private bag: BuildingTpl[] = [];
+  private lastTpl?: BuildingTpl;
   private palmCrown!: THREE.BufferGeometry;
+  private trees: Prepped[] = [];
+  private props: PropTpl[] = [];
 
   constructor(a: Assets) {
     this.bModel = a.buildingModel;
-    this.houses = a.kit?.houses ?? [];
-    this.parts = { ...(a.kit?.parts ?? {}), ...(a.extra ?? {}) };
-    const houseNames = 'abcdefghijklmnopqrstu'.split('').map((c) => `building-type-${c}`).filter((n) => this.parts[n]);
-    const bigNames = ['city-red', 'city-green', 'city-brown', 'city-pizza', 'city-redcorner', 'big-building', 'kay-building', 'small-shop', 'station-hall'].filter((n) => this.parts[n]);
-    // the special buildings appear twice in the shuffle bag, so they show up as often as 2 normal houses
-    this.buildingNames = [...houseNames, ...bigNames, ...bigNames];
+    this.tpls = a.buildings ?? [];
+    this.trees = a.trees ?? [];
+    this.props = a.props ?? [];
     a.gravel.wrapS = a.gravel.wrapT = THREE.RepeatWrapping;
     a.gravel.repeat.set(16, 12);
     a.building.wrapS = a.building.wrapT = THREE.MirroredRepeatWrapping;
 
     this.groundGeo = new THREE.PlaneGeometry(9.6, C.SEG_LEN);
-    this.groundMat = new THREE.MeshLambertMaterial({ map: a.gravel });
+    this.groundMat = new THREE.MeshLambertMaterial({ map: a.gravel, color: 0xb3b6ba }); // greyer stones
     this.paveGeo = new THREE.PlaneGeometry(6, C.SEG_LEN);
-    this.sleeperMat = new THREE.MeshLambertMaterial({ map: a.sleeper });
+    this.sleeperMat = new THREE.MeshLambertMaterial({ map: a.sleeper, color: 0xffb27a }); // warm orange wood
     this.facadeMat = new THREE.MeshBasicMaterial({ map: a.building });
     this.signMat = new THREE.MeshBasicMaterial({
       map: a.sign,
@@ -140,6 +136,10 @@ export class World {
     const L = C.SEG_LEN;
 
     // ballast + side pavements
+    const sand = new THREE.Mesh(this.sandGeo, this.sandMat);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.y = -0.05;
+    g.add(sand);
     const ground = new THREE.Mesh(this.groundGeo, this.groundMat);
     ground.receiveShadow = true;
     ground.rotation.x = -Math.PI / 2;
@@ -176,12 +176,11 @@ export class World {
       }
     }
 
-    // buildings, palms and street props live in `deco`: it is rebuilt every time the segment wraps around,
-    // so the street never repeats the same way
-    const deco = new THREE.Group();
-    g.add(deco);
-    g.userData.deco = deco;
-    this.dress(g);
+    // buildings + palms: refilled with new random picks every time the segment wraps around
+    const dyn = new THREE.Group();
+    g.add(dyn);
+    g.userData.dyn = dyn;
+    this.fillDyn(dyn);
 
     // electric poles + overhead wires
     for (const s of [-1, 1]) {
@@ -202,171 +201,96 @@ export class World {
     return g;
   }
 
-
-  // ------------------------------------------------------------ street dressing
-
-  private unit(name: string): UnitModel | undefined {
-    if (this.units.has(name)) return this.units.get(name);
-    const src = this.parts[name];
-    const u = src ? unitModel(src) : undefined;
-    this.units.set(name, u);
-    return u;
-  }
-
-  /** next building name: a shuffled bag, so every building shows up before one repeats (never twice in a row) */
-  private pickBuilding(): string {
+  /** Next building from a shuffled bag: every model shows up before any model repeats. */
+  private nextBuilding(): BuildingTpl {
     if (!this.bag.length) {
-      const all = this.buildingNames.slice();
-      for (let i = all.length - 1; i > 0; i--) {
+      this.bag = [...this.tpls];
+      for (let i = this.bag.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [all[i], all[j]] = [all[j], all[i]];
+        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
       }
-      this.bag = all;
+      if (this.bag.length > 1 && this.bag[this.bag.length - 1] === this.lastTpl) {
+        [this.bag[0], this.bag[this.bag.length - 1]] = [this.bag[this.bag.length - 1], this.bag[0]];
+      }
     }
-    let n = this.bag.pop()!;
-    if (n === this.lastPick && this.bag.length) {
-      const m = this.bag.pop()!;
-      this.bag.push(n);
-      n = m;
-    }
-    this.lastPick = n;
-    return n;
+    this.lastTpl = this.bag.pop()!;
+    return this.lastTpl;
   }
 
-  /** One building, facade towards +z, origin at bottom centre. w/d = footprint in metres. */
-  private makeBuilding(name: string): { obj: THREE.Object3D; w: number; d: number } | undefined {
-    const u = this.unit(name);
-    if (!u) return undefined;
-    const r = Math.random();
-    let h: number;
-    let sy = 1;
-    if (name.startsWith('building-type-')) {
-      h = (6.0 + r * 2.2) * u.raw.y; // Kenney house: scale 6-8.2
-      sy = 1 + Math.random() * 0.3;
-    } else if (name === 'small-shop') h = 5 + r * 1.6;
-    else if (name === 'station-hall') h = 4.3;
-    else if (name === 'big-building') h = 12 + r * 3;
-    else if (name === 'kay-building') h = 13 + r * 3;
-    else h = 13 + r * 5; // city pack townhouses
-    let w = u.size.x * h;
-    const fit = w > 12.6 ? 12.6 / w : 1; // never wider than one slot
-    h *= fit;
-    w *= fit;
-    const m = u.obj.clone(true);
-    m.scale.set(h, h * sy, h);
-    return { obj: m, w, d: u.size.z * h };
-  }
-
-  private prop(name: string, o: { h?: number; len?: number }): THREE.Object3D | undefined {
-    const u = this.unit(name);
-    if (!u) return undefined;
-    const h = o.len ? o.len / Math.max(0.01, u.size.z) : (o.h ?? 1);
-    const m = u.obj.clone(true);
-    m.scale.setScalar(h);
-    return m;
-  }
-
-  private put(deco: THREE.Group, o: THREE.Object3D | undefined, x: number, z: number, ry = 0) {
-    if (!o) return;
-    o.position.set(x, 0.02, z);
-    o.rotation.y = ry;
-    deco.add(o);
-  }
-
-  /** Street furniture and parked vehicles on the pavement, so the sides never look empty or samey. */
-  private addProps(deco: THREE.Group, s: number, zz: number, lot: boolean) {
-    const face = s < 0 ? Math.PI / 2 : -Math.PI / 2;
-    const px = () => s * (7.6 + Math.random() * 1.8);
-    const jz = () => zz + (Math.random() - 0.5) * 7;
-    const veh = ['car', 'suv', 'van', 'bus'];
-    const n = lot ? 3 : 1;
-    for (let i = 0; i < n; i++) {
-      const r = Math.random();
-      if (r < 0.26) {
-        const v = veh[Math.floor(Math.random() * veh.length)];
-        const L = v === 'bus' ? 9 : v === 'van' ? 4.9 : 4.2;
-        this.put(deco, this.prop(v, { len: L }), s * (8.6 + Math.random() * 0.8), jz(), Math.random() < 0.5 ? 0 : Math.PI);
-      } else if (r < 0.4) this.put(deco, this.prop('busstop', { h: 2.9 }), s * 8.2, jz(), face);
-      else if (r < 0.52) this.put(deco, this.prop('bench', { h: 1.0 }), s * 8.0, jz(), face);
-      else if (r < 0.62) this.put(deco, this.prop('dumpster', { h: 1.5 }), px(), jz(), face + (Math.random() - 0.5));
-      else if (r < 0.72) this.put(deco, this.prop('hydrant', { h: 0.9 }), s * 7.0, jz(), 0);
-      else if (r < 0.84) {
-        const z0 = jz();
-        for (let k = 0; k < 3; k++) this.put(deco, this.prop('cone', { h: 0.75 }), s * 7.4, z0 + k * 1.3, 0);
-      } else if (r < 0.94) {
-        const z0 = jz() - 2.4;
-        for (let k = 0; k < 4; k++) this.put(deco, this.prop('fencepiece', { h: 1.3 }), s * 9.4, z0 + k * 1.5, Math.PI / 2);
-      } else this.put(deco, this.prop('tree', { h: 6 + Math.random() * 3 }), s * (8.6 + Math.random() * 2), jz(), Math.random() * 6);
-    }
-  }
-
-  /** (Re)fill a segment with buildings, palms and props. */
-  private dress(seg: THREE.Group) {
-    const deco = seg.userData.deco as THREE.Group;
-    deco.clear();
+  private fillDyn(dyn: THREE.Group) {
     const L = C.SEG_LEN;
+    dyn.clear(); // models/geometry are shared, nothing to dispose
     for (const s of [-1, 1]) {
-      if (!this.buildingNames.length) {
-        this.fallbackBuilding(deco, s, L);
-      } else {
+      if (this.tpls.length) {
+        // two slots (12 m each) per side; the facade (+z side of every model) turns towards the tracks
         for (const zz of [-6, 6]) {
-          const lot = Math.random() < 0.14; // an empty plot with props / trees instead of a building
-          if (lot) {
-            this.addProps(deco, s, zz, true);
-            continue;
-          }
-          const b = this.makeBuilding(this.pickBuilding());
-          if (!b) continue;
-          const face = 10.2 + Math.random() * 1.6; // distance of the facade from the middle track
-          b.obj.position.set(s * (face + b.d / 2), 0, zz + (Math.random() - 0.5) * (12.6 - b.w > 0 ? Math.min(1.4, 12.6 - b.w) : 0));
-          b.obj.rotation.y = s < 0 ? Math.PI / 2 : -Math.PI / 2; // the door side faces the tracks
-          deco.add(b.obj);
-          if (Math.random() < 0.55) this.addProps(deco, s, zz, false);
+          if (Math.random() < 0.08) continue; // an occasional gap
+          const t = this.nextBuilding();
+          let sc = (10.5 + Math.random() * 1.5) / t.w; // width along the track
+          sc = Math.min(sc, 9 / t.d); // not too deep
+          const hMax = t.kind === 'house' ? 12 : 24;
+          sc = Math.min(sc, hMax / t.h);
+          const stretch = t.kind === 'house' ? 1.0 + Math.random() * 0.5 : 1.0 + Math.random() * 0.12;
+          const b = t.obj.clone(true);
+          b.scale.set(sc, sc * stretch, sc);
+          b.rotation.y = s < 0 ? Math.PI / 2 : -Math.PI / 2;
+          b.position.set(s * (8.6 + (t.d * sc) / 2 + Math.random() * 0.8), 0, zz + (Math.random() - 0.5) * 1.2);
+          dyn.add(b);
         }
+        continue;
       }
+      if (this.bModel) {
+        const b = this.bModel.clone();
+        b.scale.set(0.55, 0.85 + Math.random() * 0.35, L / 42);
+        b.position.set(s * 16.2, 0, 0);
+        b.rotation.y = Math.random() < 0.5 ? 0 : Math.PI;
+        dyn.add(b);
+        continue;
+      }
+      const H = 12 + Math.random() * 6;
+      const geo = new THREE.BoxGeometry(8, H, L);
+      const face = s > 0 ? 1 : 0;
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      const off = Math.random();
+      for (let v = face * 4; v < face * 4 + 4; v++) {
+        uv.setXY(v, uv.getX(v) + off, uv.getY(v) * (H / 12));
+      }
+      const mats = [0, 1, 2, 3, 4, 5].map((k) => (k === face ? this.facadeMat : this.plainWall));
+      const b = new THREE.Mesh(geo, mats);
+      b.position.set(s * 10.5, H / 2, 0);
+      dyn.add(b);
+    }
+
+    // street life on the pavement: parked cars, bus, bus stop, bench, hydrant, cones...
+    if (this.props.length) {
+      for (const s of [-1, 1]) {
+        if (Math.random() < 0.4) continue;
+        const p = this.props[Math.floor(Math.random() * this.props.length)];
+        const o = p.obj.clone(true);
+        if (p.vehicle) {
+          o.position.set(s * 7.7, 0.03, (Math.random() - 0.5) * 12);
+          o.rotation.y = Math.random() < 0.5 ? 0 : Math.PI; // parked along the track
+        } else {
+          o.position.set(s * 6.9, 0.03, (Math.random() - 0.5) * 16);
+          o.rotation.y = s < 0 ? Math.PI / 2 : -Math.PI / 2; // front towards the track
+        }
+        dyn.add(o);
+      }
+    }
+
+    // palms
+    for (const s of [-1, 1]) {
       for (const z of [-6, 6]) {
-        if (Math.random() < 0.3) continue;
-        const p = this.makePalm();
-        p.position.set(s * 6, 0, z + (Math.random() - 0.5) * 3);
+        if (Math.random() < 0.25) continue;
+        // some slots get a real tree model instead of a palm
+        const tpl = this.trees.length && Math.random() < 0.5 ? this.trees[Math.floor(Math.random() * this.trees.length)] : undefined;
+        const p = tpl ? tpl.obj.clone(true) : this.makePalm();
+        if (tpl) p.scale.setScalar(0.85 + Math.random() * 0.35);
+        p.position.set(s * 6.3, 0, z + (Math.random() - 0.5) * 3);
         p.rotation.y = Math.random() * Math.PI * 2;
-        deco.add(p);
+        dyn.add(p);
       }
     }
-  }
-
-  /** Old buildings, only used when no model files could be loaded. */
-  private fallbackBuilding(deco: THREE.Group, s: number, L: number) {
-    if (this.bModel) {
-      const b = this.bModel.clone();
-      b.scale.set(0.55, 0.85 + Math.random() * 0.35, L / 42);
-      b.position.set(s * 16.2, 0, 0);
-      b.rotation.y = Math.random() < 0.5 ? 0 : Math.PI;
-      deco.add(b);
-      return;
-    }
-    const H = 12 + Math.random() * 6;
-    const geo = new THREE.BoxGeometry(8, H, L);
-    const face = s > 0 ? 1 : 0;
-    const uv = geo.attributes.uv as THREE.BufferAttribute;
-    const off = Math.random();
-    for (let v = face * 4; v < face * 4 + 4; v++) uv.setXY(v, uv.getX(v) + off, uv.getY(v) * (H / 12));
-    const mats = [0, 1, 2, 3, 4, 5].map((k) => (k === face ? this.facadeMat : this.plainWall));
-    const b = new THREE.Mesh(geo, mats);
-    b.position.set(s * 10.5, H / 2, 0);
-    deco.add(b);
-  }
-
-  /** One of everything, shown once at start so every shader is compiled before the run (no hitch later). */
-  warmAll(): THREE.Group {
-    const g = new THREE.Group();
-    let x = 0;
-    for (const n of Object.keys(this.parts)) {
-      const o = this.parts[n] && (this.prop(n, { h: 1 }) ?? undefined);
-      if (!o) continue;
-      o.position.set(x++ * 0.5, 0, -300);
-      g.add(o);
-    }
-    return g;
   }
 
   private makePalm() {
@@ -382,12 +306,12 @@ export class World {
   private addGantry(g: THREE.Group) {
     const gg = new THREE.Group();
     for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 10.6, 0.6), this.grayMat);
-      p.position.set(s * 5.4, 5.3, 0);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 13, 0.45), this.grayMat);
+      p.position.set(s * 5.4, 6.5, 0);
       gg.add(p);
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.9, 0.7), this.grayMat);
-    beam.position.set(0, 10.5, 0);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.6, 0.5), this.grayMat);
+    beam.position.set(0, 12.8, 0);
     gg.add(beam);
     const cv = document.createElement('canvas');
     cv.width = 512;
@@ -396,10 +320,10 @@ export class World {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(9.6, 4.8),
+      new THREE.PlaneGeometry(5.6, 2.8), // small sign, like the concept art
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }),
     );
-    sign.position.set(0, 7.6, 0.5);
+    sign.position.set(0, 11.0, 0.3);
     gg.add(sign);
     gg.visible = false;
     g.add(gg);
@@ -443,7 +367,10 @@ export class World {
   }
 
   private onWrap(seg: THREE.Group) {
-    this.dress(seg);
+    const dyn = seg.userData.dyn as THREE.Group | undefined;
+    if (dyn && this.tpls.length) this.fillDyn(dyn); // brand new buildings every lap
+    const lm = seg.userData.landmark as THREE.Object3D | undefined;
+    if (lm) lm.visible = Math.random() < 0.2; // Mazar / mosque only now and then, not every lap
     const gg = seg.userData.gantry as THREE.Group | undefined;
     if (!gg) return;
     gg.visible = false;
@@ -451,17 +378,17 @@ export class World {
   }
 
   private addFootbridge(g: THREE.Group) {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.5, 3), this.grayMat);
-    deck.position.set(0, 6.1, 0);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 2.2), this.grayMat);
+    deck.position.set(0, 9.4, 0);
     g.add(deck);
     for (const z of [-1.4, 1.4]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 1, 0.15), this.darkMat);
-      rail.position.set(0, 6.85, z);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 0.9, 0.12), this.darkMat);
+      rail.position.set(0, 10.05, z * 0.75);
       g.add(rail);
     }
     for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(1, 6, 1), this.grayMat);
-      p.position.set(s * 5.8, 3, 0);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9.4, 0.6), this.grayMat);
+      p.position.set(s * 5.8, 4.7, 0);
       g.add(p);
     }
   }
@@ -493,6 +420,7 @@ export class World {
     m.position.set(30, 0, 0);
     m.rotation.y = Math.PI / 2 + 0.25;
     g.add(m);
+    g.userData.landmark = m;
   }
 
   /** Mosque with minaret (left side skyline) */
@@ -514,5 +442,6 @@ export class World {
     }
     m.position.set(-30, 0, 0);
     g.add(m);
+    g.userData.landmark = m;
   }
 }

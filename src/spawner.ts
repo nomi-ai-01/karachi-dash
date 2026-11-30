@@ -1,19 +1,18 @@
 import * as THREE from 'three';
 import { C } from './config';
 import type { Assets, Kit } from './assets';
-import { PASS_STYLES, LOCOS, CARS, unitModel } from './assets';
+import { PASS_STYLES, LOCOS, CARS } from './assets';
 
-export type TrainKind = 'metro' | 'tram' | 'freight' | 'express' | 'bullet';
-interface Piece {
-  obj: THREE.Group;
-  zl: number; // natural length (z) in metres
-}
 export type ObstacleKind = 'train' | 'container' | 'low' | 'high';
+export type TrainStyle = 'passenger' | 'freight' | 'poly' | 'hs' | 'br';
+// no white trains: British Rail models (blue/orange) + coloured Kenney freight
+const STYLES: TrainStyle[] = ['br', 'freight', 'br', 'freight', 'br', 'br'];
 
 export interface Obstacle {
   kind: ObstacleKind;
   x: number;
   z: number; // centre
+  pz: number; // centre one frame ago (swept collision: no tunnelling at low fps)
   len: number;
   hw: number; // half width for collision
   vz: number; // extra speed towards the player (moving trains)
@@ -79,13 +78,12 @@ export class Spawner {
   private carVariant: THREE.Group[] = [];
   private baseCar?: THREE.Group;
   private kit?: Kit;
-  private parts: Record<string, THREE.Object3D> = {};
-  private pieces = new Map<string, Piece | undefined>();
+  private zl = new Map<string, number>();
+  private xl = new Map<string, number>();
 
   constructor(private scene: THREE.Scene, a: Assets) {
     this.baseCar = a.trainModel;
     this.kit = a.kit;
-    this.parts = { ...(a.kit?.parts ?? {}), ...(a.extra ?? {}) };
     a.sideGreen.wrapS = a.sideRed.wrapS = THREE.RepeatWrapping;
     this.matGreen = new THREE.MeshBasicMaterial({ map: a.sideGreen, side: THREE.DoubleSide });
     this.matRed = new THREE.MeshBasicMaterial({ map: a.sideRed, side: THREE.DoubleSide });
@@ -103,14 +101,14 @@ export class Spawner {
 
   /** Build one of everything off-screen so shaders/geometry upload before the run starts. */
   prewarm() {
-    this.addTrain(0, -30, 12, false, 0);
-    this.addTrain(3, -30, 12, true, 0);
+    this.addTrain(0, -30, 22, 'br', 0);
+    this.addTrain(3, -30, 12, 'freight', 0);
+    this.addTrain(6, -30, 22, 'br', 0);
+    this.addTrain(9, -30, 44, 'br', 0);
     this.addContainer(-3, -30, 6.6);
     this.addLow(0, -50);
     this.addHigh(3, -50);
     this.addCoin(-3, 1, -50);
-    // one train of every kind (builds all its materials/geometry now)
-    (['metro', 'tram', 'freight', 'express', 'bullet'] as TrainKind[]).forEach((k, i) => this.addTrain(-2.6 + (i % 3) * 2.6, -70 - i * 6, 20, false, 0, k));
   }
 
   reset() {
@@ -130,6 +128,7 @@ export class Spawner {
 
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const o = this.obstacles[i];
+      o.pz = o.z;
       o.z += dz + o.vz * dt;
       o.obj.position.z = o.z;
       if (o.vz > 0 && !o.horned && o.z - o.len / 2 > -70) {
@@ -154,28 +153,19 @@ export class Spawner {
     }
   }
 
-  /** Does obstacle `o` overlap the player's box? The obstacle's path during this frame is included (no tunnelling at high speed). */
-  touches(o: Obstacle, px: number, py: number, h: number, dz = 0, dt = 0): boolean {
-    const sweep = dz + o.vz * dt;
-    if (o.z + o.len / 2 <= -C.PLAYER_HD || o.z - o.len / 2 - sweep >= C.PLAYER_HD) return false;
-    if (Math.abs(px - o.x) >= C.PLAYER_HW + o.hw) return false;
-    if (py + h <= o.y0 || py >= o.y1) return false;
-    return true;
-  }
-
-  /** First obstacle that overlaps the player's box (or null). `ignore` = the one we just scraped past. */
-  collides(px: number, py: number, h: number, ignore: Obstacle | null = null, dz = 0, dt = 0): Obstacle | null {
+  /** First obstacle that overlaps the player's box (or null). The obstacle's whole path since last frame is tested. */
+  collides(px: number, py: number, h: number): Obstacle | null {
+    const pHW = C.PLAYER_HW;
+    const pHD = C.PLAYER_HD;
     for (const o of this.obstacles) {
-      if (o === ignore) continue;
-      if (this.touches(o, px, py, h, dz, dt)) return o;
+      if (Math.abs(px - o.x) >= pHW + o.hw) continue;
+      if (py + h <= o.y0 || py >= o.y1) continue;
+      const near = Math.max(o.z, o.pz) + o.len / 2;
+      const far = Math.min(o.z, o.pz) - o.len / 2;
+      if (near <= -pHD || far >= pHD) continue;
+      return o;
     }
     return null;
-  }
-
-  /** Was the obstacle already beside the player one frame ago? (yes = we slid into its SIDE, no = we hit its FRONT) */
-  wasAlongside(o: Obstacle, dz: number, dt: number): boolean {
-    const z = o.z - (dz + o.vz * dt);
-    return z + o.len / 2 > -C.PLAYER_HD && z - o.len / 2 < C.PLAYER_HD;
   }
 
   /** Collect coins touching the player; returns how many were collected */
@@ -235,21 +225,22 @@ export class Spawner {
       const free = cand[Math.floor(Math.random() * cand.length)];
       let blocked = [0, 1, 2].filter((l) => l !== free);
       if (n === 1) blocked = [blocked[Math.floor(Math.random() * 2)]];
-      const lens = [12, 16, 16, 20, 24];
       rowLen = 0;
       for (const l of blocked) {
-        const len = isContainer ? 6.6 : lens[Math.floor(Math.random() * lens.length)];
+        const style = STYLES[Math.floor(Math.random() * STYLES.length)];
+        const len = isContainer ? 6.6 : this.lenFor(style, false);
         rowLen = Math.max(rowLen, len);
         const lx = C.LANES[l];
         if (isContainer) this.addContainer(lx, z0 - len / 2, len);
         else {
           // moving trains rush towards the player, only in lanes with nothing ahead
+          // (a lot of trains just stand still, only some rush at the player)
           const vz = 11 + Math.random() * 5 + diff * 6;
-          const moving = dist > 50 && this.canRush(lx, vz, speed) && Math.random() < Math.min(0.6, 0.35 + diff * 0.3); // about half the trains just stand there, the others rush at you
+          const moving = dist > 50 && this.canRush(lx, vz, speed) && Math.random() < Math.min(0.5, 0.25 + diff * 0.25);
           if (moving) {
-            const mlen = [10, 12, 14][Math.floor(Math.random() * 3)];
-            this.addTrain(lx, z0 - mlen / 2, mlen, Math.random() < 0.5, vz);
-          } else this.addTrain(lx, z0 - len / 2, len, Math.random() < 0.5, 0);
+            const mlen = this.lenFor(style, true);
+            this.addTrain(lx, z0 - mlen / 2, mlen, style, vz);
+          } else this.addTrain(lx, z0 - len / 2, len, style, 0);
         }
       }
       const freeLanes = [0, 1, 2].filter((l) => !blocked.includes(l));
@@ -360,97 +351,102 @@ export class Spawner {
     return v;
   }
 
-  private has(n: string) {
-    return !!this.parts[n];
+  private dims(name: string) {
+    let v = this.zl.get(name);
+    if (v === undefined) {
+      const bb = new THREE.Box3().setFromObject(this.kit!.parts[name]);
+      v = Math.max(0.1, bb.max.z - bb.min.z);
+      this.zl.set(name, v);
+      this.xl.set(name, Math.max(0.1, bb.max.x - bb.min.x));
+    }
+    return { z: v, x: this.xl.get(name)! };
   }
 
-  /** One train piece: bottom-centre origin, real size. Kenney extras are 1.8x bigger so they match the kit already in the game. */
-  private piece(name: string): Piece | undefined {
-    if (this.pieces.has(name)) return this.pieces.get(name);
-    let p: Piece | undefined;
-    const src = this.parts[name];
-    if (src) {
-      if (name === 'railway-coach' || name === 'high-speed-front') {
-        const hs = name === 'high-speed-front';
-        const u = unitModel(src, hs ? Math.PI / 2 : 0); // the nose of the high-speed car points to -x: turn it to +z
-        const [W, H, L] = hs ? [2.3, 2.6, 11] : [2.4, 3.0, 12];
-        const m = u.obj.clone(true);
-        m.scale.set(W / u.size.x, H, L / u.size.z);
-        p = { obj: m, zl: L };
-      } else {
-        const u = unitModel(src);
-        const k = this.kit?.parts[name] ? 1 : 1.8;
-        const m = u.obj.clone(true);
-        m.scale.setScalar(u.raw.y * k);
-        p = { obj: m, zl: u.raw.z * k };
+  private zLen(name: string) {
+    return this.dims(name).z;
+  }
+
+  private has(name: string) {
+    return !!this.kit?.parts[name];
+  }
+
+  /** train lengths that look right for each style (unit = one 4.8 m kit carriage) */
+  private lenFor(style: TrainStyle, moving: boolean) {
+    const U = 4.8;
+    const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    if (style === 'br' && this.has('br-deltic')) return pick([22, 44]);
+    if (style === 'hs' && this.has('x-hs')) return pick(moving ? [3 + 1, 3 + 2] : [3 + 1, 3 + 2, 3 + 3]) * U; // nose = 3 units
+    if (style === 'poly' && this.has('x-poly')) return pick(moving ? [3, 5] : [3, 5, 7]) * U; // loco 1 + cars of 2
+    return moving ? pick([10, 12, 14]) : pick([12, 16, 20]);
+  }
+
+  /** Train built from light pieces. Pieces are listed rear -> front (the front faces +z, towards the player). */
+  private kitTrain(len: number, style: TrainStyle) {
+    const k = this.kit!;
+    const U = 4.8;
+    const pieces: { name: string; w: number }[] = [];
+    const rnd = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    const ok = (names: string[]) => names.filter((n) => k.parts[n]);
+
+    if (style === 'br' && this.has('br-deltic')) {
+      // rear -> front: carriages (all the same kind) then the locomotive; natural lengths (no stretching)
+      const locos = ok(['br-deltic', 'br-ic125']);
+      const cars = ok(['br-mk3', 'br-box']);
+      const loco = rnd(locos);
+      const car = rnd(cars);
+      const n = car ? Math.max(0, Math.round((len - this.dims(loco).z) / this.dims(car).z)) : 0;
+      for (let i = 0; i < n; i++) pieces.push({ name: car, w: this.dims(car).z });
+      pieces.push({ name: loco, w: this.dims(loco).z });
+    } else if (style === 'hs' && this.has('x-hs')) {
+      const n = Math.max(1, Math.round(len / U - 3));
+      const cars = ok(['train-electric-bullet-b', 'train-electric-bullet-c']);
+      for (let i = 0; i < n; i++) pieces.push({ name: rnd(cars) ?? 'x-hs', w: 1 });
+      pieces.push({ name: 'x-hs', w: 3 });
+    } else if (style === 'poly' && this.has('x-poly')) {
+      const n = Math.max(1, Math.round((len / U - 1) / 2));
+      for (let i = 0; i < n; i++) pieces.push({ name: 'x-poly', w: 2 });
+      pieces.push({ name: rnd(ok(['train-locomotive-passenger-a', 'train-locomotive-passenger-b', 'train-diesel-box-a'])) ?? 'x-poly', w: 1 });
+    } else {
+      const n = Math.max(2, Math.round(len / U));
+      const passenger = style === 'passenger' || style === 'hs' || style === 'poly';
+      const st = rnd(PASS_STYLES.filter((x) => k.parts[`train-electric-${x}-a`]));
+      for (let i = 0; i < n; i++) {
+        const last = i === n - 1;
+        const name = passenger
+          ? `train-electric-${st}-${last ? 'a' : i === 0 ? 'c' : 'b'}`
+          : last
+            ? `train-${rnd(ok(LOCOS.map((x) => `train-${x}`)).map((x) => x.slice(6)))}`
+            : `train-carriage-${rnd(ok(CARS.map((x) => `train-carriage-${x}`)).map((x) => x.slice(15)))}`;
+        pieces.push({ name, w: 1 });
       }
     }
-    this.pieces.set(name, p);
-    return p;
-  }
 
-  private kindsFor(len: number): TrainKind[] {
-    const k: TrainKind[] = ['metro', 'metro', 'freight', 'freight', 'freight'];
-    if (this.has('train-tram-classic')) k.push('tram');
-    if (len >= 14 && this.has('railway-coach')) k.push('express', 'express');
-    if (len >= 14 && this.has('high-speed-front')) k.push('bullet');
-    return k;
-  }
-
-  /** names of the pieces of one train, tail first, head last (the head faces the player) */
-  private recipe(kind: TrainKind, len: number): string[] {
-    const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
-    const n = Math.max(2, Math.round(len / 4.8));
-    const out: string[] = [];
-    if (kind === 'tram') {
-      const t = pick(['train-tram-classic', 'train-tram-modern', 'train-tram-round'].filter((x) => this.has(x)));
-      for (let i = 0; i < Math.max(2, Math.round(len / 4.7)); i++) out.push(t);
-    } else if (kind === 'express') {
-      const head = pick(['train-locomotive-passenger-a', 'train-locomotive-passenger-b', 'train-locomotive-a', 'train-locomotive-b'].filter((x) => this.has(x)));
-      const k = Math.max(1, Math.round((len - 4.7) / 12));
-      for (let i = 0; i < k; i++) out.push('railway-coach');
-      out.push(head);
-    } else if (kind === 'bullet') {
-      const k = Math.max(0, Math.round((len - 11) / 4.7));
-      for (let i = 0; i < k; i++) out.push(i === 0 ? 'train-electric-bullet-c' : 'train-electric-bullet-b');
-      out.push('high-speed-front');
-    } else if (kind === 'freight') {
-      const heads = [...LOCOS.map((x) => `train-${x}`), 'train-diesel-box-a', 'train-diesel-box-b', 'train-diesel-box-c'].filter((x) => this.has(x));
-      const cars = [...CARS.map((x) => `train-carriage-${x}`), 'train-carriage-tank-large', 'train-carriage-flatbed'].filter((x) => this.has(x));
-      for (let i = 0; i < n - 1; i++) out.push(pick(cars));
-      out.push(pick(heads));
-    } else {
-      const styles = [...PASS_STYLES, 'double', 'square'].filter((x) => this.has(`train-electric-${x}-a`));
-      const st = pick(styles);
-      for (let i = 0; i < n; i++) out.push(`train-electric-${st}-${i === n - 1 ? 'a' : i === 0 ? 'c' : 'b'}`);
-    }
-    return out;
-  }
-
-  /** A train built from the model pieces, exactly `len` metres long (the hitbox uses the same length). */
-  private buildTrain(len: number, kindOverride?: TrainKind): THREE.Group {
-    const kinds = this.kindsFor(len);
-    const kind = kindOverride ?? kinds[Math.floor(Math.random() * kinds.length)];
-    const ps = this.recipe(kind, len)
-      .map((n) => this.piece(n))
-      .filter((p): p is Piece => !!p);
+    const W = pieces.reduce((a, p) => a + p.w, 0);
+    const unit = len / W;
     const g = new THREE.Group();
-    if (!ps.length) return g;
-    const f = len / ps.reduce((t, p) => t + p.zl, 0);
     let z = -len / 2;
-    for (const p of ps) {
-      const slot = p.zl * f;
-      const c = p.obj.clone(true);
-      c.scale.z *= f;
-      c.position.set(0, 0.3, z + slot / 2);
+    let hw = 0;
+    for (const p of pieces) {
+      const src = k.parts[p.name];
+      if (!src) {
+        z += p.w * unit;
+        continue;
+      }
+      const d = this.dims(p.name);
+      const c = src.clone(true);
+      c.scale.z = (p.w * unit) / d.z;
+      c.position.set(0, 0.3, z + (p.w * unit) / 2);
       g.add(c);
-      z += slot;
+      z += p.w * unit;
+      hw = Math.max(hw, d.x / 2);
     }
+    g.userData.hw = THREE.MathUtils.clamp(hw, 1.0, 1.5);
     return g;
   }
 
-  private makeTrainObj(len: number, red: boolean, kind?: TrainKind) {
-    if (this.kit) return this.buildTrain(len, kind);
+  private makeTrainObj(len: number, style: TrainStyle) {
+    const red = Math.random() < 0.5; // painted carriages: red or green
+    if (this.kit) return this.kitTrain(len, style); // the Kenney train models you sent
     const car = this.carOf(red);
     if (car) {
       const CAR_LEN = 13.96;
@@ -493,10 +489,12 @@ export class Spawner {
     return g;
   }
 
-  private addTrain(x: number, z: number, len: number, red: boolean, vz: number, kind?: TrainKind) {
-    const g = this.makeTrainObj(len, red, kind);
+  private addTrain(x: number, z: number, len: number, style: TrainStyle, vz: number) {
+    const g = this.makeTrainObj(len, style);
     this.place(g, x, z);
-    this.obstacles.push({ kind: 'train', x, z, len, hw: 1.2, y0: 0.4, y1: 3.6, vz, obj: g });
+    // hit-box width follows the model that is really drawn
+    const hw = (g.userData.hw as number | undefined) ?? 1.3; // painted box train is 2.6 m wide
+    this.obstacles.push({ kind: 'train', x, z, pz: z, len, hw, y0: 0.4, y1: 3.6, vz, obj: g });
   }
 
   /** Decorative trains on the two outer tracks: parked/slow ones and fast oncoming ones */
@@ -517,8 +515,10 @@ export class Spawner {
       const side = s === 0 ? -1 : 1;
       if (this.ambient.some((m) => m.side === side)) continue;
       const oncoming = Math.random() < 0.45;
-      const len = oncoming ? [12, 24][Math.floor(Math.random() * 2)] : [12, 24, 36][Math.floor(Math.random() * 3)];
-      const g = this.makeTrainObj(len, Math.random() < 0.5);
+      const style = STYLES[Math.floor(Math.random() * STYLES.length)];
+      const len =
+        style === 'br' ? [22, 44][Math.floor(Math.random() * 2)] : oncoming ? [12, 24][Math.floor(Math.random() * 2)] : [12, 24, 36][Math.floor(Math.random() * 3)];
+      const g = this.makeTrainObj(len, style);
       const z = -C.SPAWN_DIST - len / 2;
       this.place(g, side * C.OUTER_X, z);
       this.ambient.push({ obj: g, z, len, vz: oncoming ? 22 + Math.random() * 8 : 0, side });
@@ -540,7 +540,7 @@ export class Spawner {
     box.position.y = 0.5 + 1.3;
     g.add(box);
     this.place(g, x, z);
-    this.obstacles.push({ kind: 'container', x, z, len, hw: 1.1, y0: 0.1, y1: 3.2, vz: 0, obj: g });
+    this.obstacles.push({ kind: 'container', x, z, pz: z, len, hw: 1.1, y0: 0.1, y1: 3.2, vz: 0, obj: g });
   }
 
   private addLow(x: number, z: number) {
@@ -557,7 +557,7 @@ export class Spawner {
     bar.position.y = 0.75;
     g.add(bar);
     this.place(g, x, z);
-    this.obstacles.push({ kind: 'low', x, z, len: 0.6, hw: 1.3, y0: 0, y1: 1.05, vz: 0, obj: g });
+    this.obstacles.push({ kind: 'low', x, z, pz: z, len: 0.6, hw: 1.3, y0: 0, y1: 1.05, vz: 0, obj: g });
   }
 
   private addHigh(x: number, z: number) {
@@ -574,7 +574,7 @@ export class Spawner {
     top.position.y = 3.5;
     g.add(top);
     this.place(g, x, z);
-    this.obstacles.push({ kind: 'high', x, z, len: 0.6, hw: 1.3, y0: 1.15, y1: 3.7, vz: 0, obj: g });
+    this.obstacles.push({ kind: 'high', x, z, pz: z, len: 0.6, hw: 1.3, y0: 1.15, y1: 3.7, vz: 0, obj: g });
   }
 
   private place(g: THREE.Object3D, x: number, z: number) {
